@@ -7,11 +7,11 @@ Route::get('/', function () {
 });
 
 Route::get('/login', function () {
-    return view('login');
+    return view('/auth/login');
 });
 
 Route::get('/register', function () {
-    return view('register');
+    return view('/auth/register');
 });
 
 Route::get('/dashboard', function () {
@@ -32,4 +32,20 @@ Route::get('/peminjaman', function () {
 
 Route::get('/member', function () {
     return view('/admin/member');
+});
+
+Route::get('/admin/member', function () {
+    return view('/admin/member');
+});
+
+Route::get('/member/dashboard', function () {
+    return view('member/dashboard_member');
+});
+
+Route::get('/member/books', function () {
+    return view('member/book_member');
+});
+
+Route::get('/member/peminjaman', function () {
+    return view('member/peminjaman_member');
 });

@@ -11,30 +11,27 @@ class Category extends Model
     use HasFactory;
 
     /**
-     * Kolom yang boleh diisi secara massal (mass assignable).
+     * Kolom yang bisa diisi secara massal (mass assignment)
      */
     protected $fillable = [
         'nama_kategori',
     ];
 
     /**
-     * Scope untuk fitur pencarian.
-     * Memungkinkan Anda memanggil ->filter() di controller.
-     * Contoh: Category::latest()->filter(request(['search']))->get();
+     * Scope untuk pencarian kategori
      */
     public function scopeFilter($query, array $filters)
     {
-        $query->when($filters['search'] ?? false, function ($query, $search) {
-            return $query->where('nama_kategori', 'like', '%' . $search . '%');
+        return $query->when($filters['search'] ?? false, function ($query, $search) {
+            return $query->where('nama_kategori', 'like', "%{$search}%");
         });
     }
 
     /**
-     * Relasi one-to-many ke model Book.
-     * Satu Kategori bisa memiliki banyak Buku.
+     * Relasi ke tabel books
      */
     public function books(): HasMany
     {
-        return $this->hasMany(Book::class);
+        return $this->hasMany(Book::class, 'category_id');
     }
 }

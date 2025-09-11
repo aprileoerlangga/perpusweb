@@ -13,7 +13,7 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
-        // Membuat Admin default
+        // Admin
         $admin = User::create([
             'name' => 'Admin',
             'email' => 'admin@gmail.com',
@@ -21,10 +21,9 @@ class UserSeeder extends Seeder
             'email_verified_at' => now(),
         ]);
 
-        // Assign role admin
         $admin->assignRole('admin');
 
-        // Membuat Member default untuk testing
+        // Member
         $member = User::create([
             'name' => 'Member',
             'email' => 'member@gmail.com',
@@ -32,43 +31,8 @@ class UserSeeder extends Seeder
             'email_verified_at' => now(),
         ]);
 
-        // Assign role member
         $member->assignRole('member');
 
-        // Membuat Librarian default untuk testing
-        $librarian = User::create([
-            'name' => 'Pustakawan',
-            'email' => 'librarian@perpusweb.com',
-            'password' => Hash::make('librarian123'),
-            'email_verified_at' => now(),
-        ]);
 
-        // Assign role librarian
-        $librarian->assignRole('librarian');
-
-        // Membuat beberapa member dummy untuk testing
-        $dummyMembers = [
-            [
-                'name' => 'Budi Santoso',
-                'email' => 'budi@example.com',
-                'password' => Hash::make('password123'),
-            ],
-            [
-                'name' => 'Siti Nurhaliza',
-                'email' => 'siti@example.com',
-                'password' => Hash::make('password123'),
-            ],
-            [
-                'name' => 'Ahmad Fauzi',
-                'email' => 'ahmad@example.com',
-                'password' => Hash::make('password123'),
-            ],
-        ];
-
-        foreach ($dummyMembers as $memberData) {
-            $memberData['email_verified_at'] = now();
-            $newMember = User::create($memberData);
-            $newMember->assignRole('member');
-        }
     }
 }

@@ -36,6 +36,9 @@ class AuthController extends Controller
         // Otomatis berikan role 'member'
         $user->assignRole('member');
 
+        // Load roles untuk response
+        $user->load('roles');
+
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
@@ -56,7 +59,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Email atau password salah.'], 401);
         }
 
-        $user = User::where('email', $request['email'])->firstOrFail();
+        $user = User::with('roles')->where('email', $request['email'])->firstOrFail();
         $user->tokens()->delete(); // Hapus token lama
         $token = $user->createToken('auth_token')->plainTextToken;
 

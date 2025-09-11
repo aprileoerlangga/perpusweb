@@ -1,113 +1,158 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kelola Member</title>
+@extends('layouts.app')
 
-    <!-- Bootstrap 5 -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Icons -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-  </head>
-  <body>
-    <div class="d-flex">
+@section('title', 'Data Member')
+@section('page-title', 'Data Member')
 
-      <!-- Sidebar -->
-      <div class="bg-dark text-white p-3" style="width: 250px; min-height: 100vh;">
-        <h4 class="mb-4">MyAdmin</h4>
-        <ul class="nav flex-column">
-          <li class="nav-item mb-2">
-            <a href="/dashboard" class="nav-link text-white"><i class="bi bi-speedometer2"></i> Dashboard</a>
-          </li>
-          <li class="nav-item mb-2">
-            <a href="/book" class="nav-link text-white"><i class="bi bi-book"></i> Kelola Buku</a>
-          </li>
-          <li class="nav-item mb-2">
-            <a href="/category" class="nav-link text-white"><i class="bi bi-tags"></i> Kelola Kategori</a>
-          </li>
-          <li class="nav-item mb-2">
-            <a href="/member" class="nav-link active bg-primary text-white active"><i class="bi bi-people"></i> Kelola Member</a>
-          </li>
-          <li class="nav-item mb-2">
-            <a href="/peminjaman" class="nav-link text-white"><i class="bi bi-arrow-repeat"></i> Kelola Peminjaman</a>
-          </li>
-        </ul>
-      </div>
+@section('page-actions')
 
-      <!-- Main Content -->
-      <div class="flex-grow-1 p-4">
-        <h2 class="mb-4">Kelola Member</h2>
+@endsection
 
-        <!-- Search -->
-        <div class="mb-3">
-          <div class="input-group" style="width: 250px;">
-            <input type="text" id="searchInput" class="form-control" placeholder="Cari member...">
-            <span class="input-group-text"><i class="bi bi-search"></i></span>
-          </div>
+@push('styles')
+<!-- DataTables CSS -->
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+<link rel="stylesheet" href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css">
+
+<style>
+/* Custom DataTables Search Box */
+.dataTables_filter {
+    margin-bottom: 1rem;
+}
+
+.dataTables_filter label {
+    font-weight: 500;
+    margin-bottom: 0;
+}
+
+.dataTables_filter input {
+    margin-left: 0.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid #ced4da;
+    padding: 0.375rem 0.75rem;
+    width: 250px !important;
+}
+
+.dataTables_filter input:focus {
+    outline: 0;
+    border-color: #86b7fe;
+    box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .dataTables_filter input {
+        width: 100% !important;
+    }
+}
+</style>
+@endpush
+
+@section('content')
+<div class="container-fluid">
+    <!-- Filter -->
+    <div class="row mb-3">
+        <div class="col-md-12 text-end">
+            <span class="text-muted">Total: <strong id="totalMembers">0</strong> member</span>
         </div>
-
-        <!-- Table -->
-        <div class="card">
-          <div class="card-header">
-            Daftar Member
-          </div>
-          <div class="card-body">
-            <table class="table table-striped" id="memberTable">
-              <thead>
-                <tr>
-                  <th>No</th>
-                  <th>Username</th>
-                  <th>Email</th>
-                  <th>No HP</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>1</td>
-                  <td>John Doe</td>
-                  <td>john@example.com</td>
-                  <td>081234567890</td>
-                  <td><span class="badge bg-success">Aktif</span></td>
-                </tr>
-                <tr>
-                  <td>2</td>
-                  <td>Jane Smith</td>
-                  <td>jane@example.com</td>
-                  <td>081298765432</td>
-                  <td><span class="badge bg-danger">Nonaktif</span></td>
-                </tr>
-                <tr>
-                  <td>3</td>
-                  <td>Mark Lee</td>
-                  <td>mark@example.com</td>
-                  <td>081223344556</td>
-                  <td><span class="badge bg-success">Aktif</span></td>
-
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-      </div>
     </div>
 
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Members Table -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5><i class="bi bi-people"></i> Daftar Member</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover" id="membersTable" style="width:100%">
+                    <thead class="table-light">
+                        <tr>
+                            <th>No</th>
+                            <th>Nama</th>
+                            <th>Email</th>
+                            <th>Bergabung</th>
+                        </tr>
+                    </thead>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
 
-    <!-- Search Script -->
-    <script>
-      document.getElementById("searchInput").addEventListener("keyup", function () {
-        let filter = this.value.toLowerCase();
-        let rows = document.querySelectorAll("#memberTable tbody tr");
+@push('scripts')
+<!-- DataTables JS -->
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
+<script src="https://cdn.datatables.net/responsive/2.5.0/js/responsive.bootstrap5.min.js"></script>
 
-        rows.forEach(row => {
-          let text = row.textContent.toLowerCase();
-          row.style.display = text.includes(filter) ? "" : "none";
-        });
-      });
-    </script>
-  </body>
-</html>
+<script>
+let membersTable;
+
+$(document).ready(function() {
+    membersTable = $('#membersTable').DataTable({
+        processing: true,
+        serverSide: true,
+        responsive: true,
+        searching: true,
+        dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>rtip',
+        ajax: {
+            url: '/api/user/datatables',
+            type: 'GET',
+            headers: {
+                'Authorization': function() {
+                    const token = localStorage.getItem('token');
+                    return token ? 'Bearer ' + token : '';
+                }()
+            },
+            error: function(xhr, error, thrown) {
+                console.error('DataTables error:', error);
+                if (xhr.status === 401) {
+                    window.location.href = '/login';
+                } else {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Error',
+                        text: 'Gagal memuat data member'
+                    });
+                }
+            }
+        },
+        columns: [
+            { data: 'DT_RowIndex', name: 'DT_RowIndex', width: '50px', orderable: false, searchable: false },
+            { data: 'name', name: 'name' },
+            { data: 'email', name: 'email' },
+            { data: 'created_at', name: 'created_at' }
+        ],
+        order: [[3, 'desc']],
+        pageLength: 25,
+        language: {
+            processing: "Memuat data...",
+            lengthMenu: "Tampilkan _MENU_ data per halaman",
+            zeroRecords: "Data tidak ditemukan",
+            info: "Menampilkan halaman _PAGE_ dari _PAGES_",
+            infoEmpty: "Tidak ada data yang tersedia",
+            infoFiltered: "(difilter dari _MAX_ total data)",
+            search: "Cari:",
+            searchPlaceholder: "Cari nama atau email member...",
+            paginate: {
+                first: "Pertama",
+                last: "Terakhir",
+                next: "Selanjutnya",
+                previous: "Sebelumnya"
+            }
+        },
+        drawCallback: function(settings) {
+            $('#totalMembers').text(settings.json.recordsTotal || 0);
+        },
+        initComplete: function() {
+            $('.dataTables_filter input').attr('placeholder', 'Cari nama atau email member...');
+        }
+    });
+});
+
+function reloadTable() {
+    membersTable.ajax.reload();
+}
+
+</script>
+@endpush

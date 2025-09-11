@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,  // Harus pertama karena dibutuhkan untuk user
             UserSeeder::class,           // Kedua, setelah role dan permission ada
+            CategorySeeder::class,       // Ketiga, buat kategori buku
+            BookSeeder::class,           // Keempat, buat data buku dengan kategori
         ]);
     }
 }

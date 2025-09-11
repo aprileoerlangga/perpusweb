@@ -11,13 +11,13 @@ class Peminjaman extends Model
     use HasFactory;
 
     /**
-     * Menentukan nama tabel secara eksplisit karena nama 'peminjamen'
-     * tidak sesuai konvensi plural Laravel ('peminjamans').
+     * Nama tabel di database.
+     * Karena Laravel mengharapkan 'peminjamans' tapi kita pakai 'peminjamen'
      */
     protected $table = 'peminjamen';
 
     /**
-     * Kolom yang boleh diisi secara massal.
+     * Kolom yang bisa diisi secara massal (mass assignment)
      */
     protected $fillable = [
         'id_buku',
@@ -29,7 +29,8 @@ class Peminjaman extends Model
     ];
 
     /**
-     * Mengubah kolom tanggal menjadi objek Carbon secara otomatis.
+     * Mengubah kolom tanggal menjadi Carbon instance otomatis
+     * Jadi ketika diakses, langsung dalam format tanggal yang bisa dimanipulasi
      */
     protected $casts = [
         'tanggal_peminjaman' => 'date',
@@ -38,19 +39,43 @@ class Peminjaman extends Model
     ];
 
     /**
-     * Scope untuk memfilter peminjaman berdasarkan status.
-     * Contoh: Peminjaman::latest()->filter(request(['status' => 'DIPINJAM']))->get();
+     * Scope untuk filter data peminjaman
+     * Penggunaan: Peminjaman::filter(['status' => 'DIPINJAM', 'member_id' => 1])->get()
      */
     public function scopeFilter($query, array $filters)
     {
-        $query->when($filters['status'] ?? false, function ($query, $status) {
-            return $query->where('status', $status);
-        });
+        return $query->when($filters['status'] ?? false, fn($q, $status) => $q->where('status', $status))
+                    ->when($filters['member_id'] ?? false, fn($q, $memberId) => $q->where('id_member', $memberId))
+                    ->when($filters['book_id'] ?? false, fn($q, $bookId) => $q->where('id_buku', $bookId));
     }
 
     /**
-     * Relasi ke model Book.
-     * Kita tentukan foreign key 'id_buku' secara manual karena tidak standar.
+     * Scope untuk peminjaman yang masih aktif (DIPINJAM atau PENDING)
+     */
+    public function scopeActive($query)
+    {
+        return $query->whereIn('status', ['DIPINJAM', 'PENDING']);
+    }
+
+    /**
+     * Scope untuk peminjaman yang sedang dipinjam
+     */
+    public function scopeDipinjam($query)
+    {
+        return $query->where('status', 'DIPINJAM');
+    }
+
+    /**
+     * Scope untuk peminjaman yang sudah dikembalikan
+     */
+    public function scopeDikembalikan($query)
+    {
+        return $query->where('status', 'DIKEMBALIKAN');
+    }
+
+    /**
+     * Relasi ke tabel books
+     * Satu peminjaman milik satu buku
      */
     public function book(): BelongsTo
     {
@@ -58,8 +83,8 @@ class Peminjaman extends Model
     }
 
     /**
-     * Relasi ke model User (Member).
-     * Kita tentukan foreign key 'id_member' secara manual karena tidak standar.
+     * Relasi ke tabel users (member yang meminjam)
+     * Satu peminjaman milik satu user
      */
     public function member(): BelongsTo
     {

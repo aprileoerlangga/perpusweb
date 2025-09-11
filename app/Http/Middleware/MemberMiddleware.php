@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class MemberMiddleware
@@ -15,14 +16,14 @@ class MemberMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check()) {
-            return redirect()->route('login')->with('error', 'Anda harus login terlebih dahulu.');
+        // Cek apakah user sudah login DAN memiliki role 'member'
+        if (Auth::check() && Auth::user()->hasRole('member')) {
+            return $next($request);
         }
 
-        if (!auth()->user()->hasRole('member')) {
-            abort(403, 'Akses ditolak. Anda tidak memiliki hak akses member.');
-        }
-
-        return $next($request);
+        return response()->json([
+            'success' => false,
+            'message' => 'Akses ditolak. Anda bukan member.',
+        ], 403);
     }
 }

@@ -6,9 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
 
 class CategoryController extends Controller
 {
+    /**
+     * Menampilkan daftar semua kategori
+     * URL: GET /api/categories
+     */
     public function index()
     {
         $categories = Category::latest()->filter(request(['search']))->get();
@@ -19,22 +24,30 @@ class CategoryController extends Controller
         ], 200);
     }
 
+    /**
+     * Membuat kategori baru
+     * URL: POST /api/categories
+     */
     public function store(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'nama_kategori' => 'required|string|max:255|unique:categories',
+            'nama' => 'required|string|max:255|unique:categories,nama_kategori',
         ]);
 
         if ($validator->fails()) {
-            return response()->json($validator->errors(), 422);
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation error',
+                'errors' => $validator->errors()
+            ], 422);
         }
 
-        $category = Category::create($request->all());
+        $category = Category::create(['nama_kategori' => $request->nama]);
 
         return response()->json([
             'success' => true,
             'message' => 'Kategori berhasil ditambahkan.',
-            'data'    => $category
+            'data' => $category
         ], 201);
     }
 
@@ -58,26 +71,29 @@ class CategoryController extends Controller
 
     public function update(Request $request, $id)
     {
-        $validator = Validator::make($request->all(), [
-            'nama_kategori' => 'required|string|max:255|unique:categories,nama_kategori,' . $id,
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json($validator->errors(), 422);
-        }
-
         $category = Category::find($id);
-
         if (!$category) {
             return response()->json(['success' => false, 'message' => 'Kategori tidak ditemukan.'], 404);
         }
 
-        $category->update($request->all());
+        $validator = Validator::make($request->all(), [
+            'nama' => 'required|string|max:255|unique:categories,nama_kategori,' . $id,
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation error',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        $category->update(['nama_kategori' => $request->nama]);
 
         return response()->json([
             'success' => true,
             'message' => 'Kategori berhasil diperbarui.',
-            'data'    => $category
+            'data' => $category
         ], 200);
     }
 

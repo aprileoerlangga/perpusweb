@@ -1,0 +1,8 @@
+<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+  <rect width="200" height="200" fill="#f8f9fa" stroke="#dee2e6" stroke-width="2"/>
+  <text x="100" y="90" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" fill="#6c757d">No Image</text>
+  <text x="100" y="110" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#6c757d">Available</text>
+  <rect x="75" y="130" width="50" height="40" fill="none" stroke="#6c757d" stroke-width="1"/>
+  <circle cx="85" cy="140" r="3" fill="#6c757d"/>
+  <path d="M85 150 L95 140 L105 150 L110 145" stroke="#6c757d" stroke-width="1" fill="none"/>
+</svg>
