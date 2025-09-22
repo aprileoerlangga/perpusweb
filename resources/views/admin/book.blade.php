@@ -11,11 +11,11 @@
         <button type="button" class="btn btn-success btn-sm" onclick="showImportModal()">
             <i class="bi bi-upload"></i> Import Excel
         </button>
-        <button type="button" class="btn btn-info btn-sm" onclick="exportBooks()">
+        <button type="button" class="btn btn-info btn-sm" onclick="exportBooks('excel')">
             <i class="bi bi-download"></i> Export Excel
         </button>
-        <button type="button" class="btn btn-warning btn-sm" onclick="downloadTemplate()">
-            <i class="bi bi-file-earmark-excel"></i> Template
+        <button type="button" class="btn btn-danger btn-sm" onclick="exportBooks('pdf')">
+            <i class="bi bi-file-earmark-pdf"></i> Export PDF
         </button>
     </div>
 @endsection
@@ -182,9 +182,9 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form id="importForm" enctype="multipart/form-data">
-                <div class="modal-body">
+                                <div class="modal-body">
                     <div class="mb-3">
-                        <label for="excelFile" class="form-label">File Excel</label>
+                        <label for="excelFile" class="form-label">Upload File Excel</label>
                         <input type="file" class="form-control" id="excelFile" name="file" accept=".xlsx,.xls" required>
                         <div class="form-text">Format yang didukung: .xlsx, .xls</div>
                         <div class="invalid-feedback" id="excelFileError"></div>
@@ -192,6 +192,12 @@
                     <div class="alert alert-info">
                         <i class="bi bi-info-circle"></i>
                         <strong>Catatan:</strong> Pastikan file Excel sesuai dengan template yang disediakan.
+                        <br>
+                        <small class="d-block mt-2">
+                            <a href="javascript:void(0)" onclick="downloadTemplate()" class="text-decoration-none">
+                                <i class="bi bi-download"></i> Download template Excel di sini
+                            </a>
+                        </small>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -320,12 +326,12 @@ function initializeDataTable() {
             {
                 data: 'category_name',
                 name: 'category.nama_kategori',
-                width: '15%'
+                width: '18%'
             },
             {
                 data: 'stock_status',
                 name: 'stok',
-                width: '10%'
+                width: '12%'
             },
             {
                 data: 'action',
@@ -532,7 +538,7 @@ function editBook(id) {
     });
 }
 
-// Tampilkan detail buku dalam popup
+// Tampilan detail buku
 function viewBook(id) {
     $.ajax({
         url: `/api/book/${id}`,
@@ -572,7 +578,6 @@ function viewBook(id) {
     });
 }
 
-// data kategori untuk dropdown
 function loadCategories() {
     $.ajax({
         url: '/api/category',
@@ -656,7 +661,6 @@ function filterByCategory() {
     bookDataTable.ajax.url('/api/book/datatables?category_filter=' + categoryId).load();
 }
 
-// FUNGSI IMPORT/EXPORT
 
 function showImportModal() {
     $('#importForm')[0].reset();
@@ -690,11 +694,15 @@ function importBooks() {
                 $('#importModal').modal('hide');
                 bookDataTable.ajax.reload();
 
+                const successMsg = response.summary ?
+                    `${response.summary.success_count} buku berhasil diimport dari ${response.summary.total_rows} baris` :
+                    'Beberapa buku berhasil diimport';
+
                 Swal.fire({
                     icon: 'success',
                     title: 'Import Berhasil',
-                    text: `${response.imported || 'Beberapa'} buku berhasil diimport`,
-                    timer: 3000
+                    html: `${successMsg}${response.summary && response.summary.failed_count > 0 ? '<br><small class="text-warning">Ada ' + response.summary.failed_count + ' baris yang gagal diimport</small>' : ''}`,
+                    timer: 5000
                 });
             }
         },
@@ -713,23 +721,79 @@ function importBooks() {
     });
 }
 
-function exportBooks() {
+function exportBooks(format = 'excel') {
+    const formatText = format === 'pdf' ? 'PDF' : 'Excel';
+    const url = format === 'pdf' ? '/export/books/pdf' : '/export/books/excel';
+
     Swal.fire({
-        title: 'Export Data Buku',
-        text: 'Apakah Anda ingin mengunduh data buku dalam format Excel?',
+        title: `Export Data Buku`,
+        text: `Apakah Anda ingin mengunduh data buku dalam format ${formatText}?`,
         icon: 'question',
         showCancelButton: true,
-        confirmButtonText: 'Ya, Export',
+        confirmButtonText: `Ya, Export ${formatText}`,
         cancelButtonText: 'Batal'
     }).then((result) => {
         if (result.isConfirmed) {
-            window.location.href = '/api/book/export/excel';
+            Swal.fire({
+                title: 'Sedang mengekspor...',
+                text: `Mohon tunggu, sedang menyiapkan file ${formatText}`,
+                icon: 'info',
+                allowOutsideClick: false,
+                showConfirmButton: false,
+                willOpen: () => {
+                    Swal.showLoading();
+                }
+            });
+
+            window.location.href = url;
+
+            setTimeout(() => {
+                Swal.close();
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Export Berhasil',
+                    text: `File ${formatText} berhasil diunduh`,
+                    timer: 3000
+                });
+            }, 2000);
         }
     });
 }
 
 function downloadTemplate() {
-    window.location.href = '/api/book/download/template';
+    Swal.fire({
+        title: 'Download Template',
+        text: 'Apakah Anda ingin mengunduh template import Excel?',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, Download',
+        cancelButtonText: 'Batal'
+    }).then((result) => {
+        if (result.isConfirmed) {
+            Swal.fire({
+                title: 'Sedang menyiapkan template...',
+                text: 'Mohon tunggu',
+                icon: 'info',
+                allowOutsideClick: false,
+                showConfirmButton: false,
+                willOpen: () => {
+                    Swal.showLoading();
+                }
+            });
+
+            window.location.href = '/download/template';
+
+            setTimeout(() => {
+                Swal.close();
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Download Berhasil',
+                    text: 'Template Excel berhasil diunduh',
+                    timer: 3000
+                });
+            }, 2000);
+        }
+    });
 }
 
 function refreshTable() {

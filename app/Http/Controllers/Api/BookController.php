@@ -4,15 +4,42 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Book;
+use App\Exports\BooksExport;
+use App\Imports\BooksImport;
+use App\Traits\DataTablesTrait;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
+use Maatwebsite\Excel\Facades\Excel;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class BookController extends Controller
 {
+    use DataTablesTrait;
+
+    /**
+     * Searchable columns for DataTables
+     */
+    private const SEARCHABLE_COLUMNS = [
+        'judul',
+        'pengarang',
+        'penerbit',
+        'kode_buku',
+        'category.nama_kategori'
+    ];
+
+    /**
+     * Filterable fields for DataTables
+     */
+    private const FILTERABLE_FIELDS = [
+        'category_id' => 'category_filter',
+        'judul' => 'search_title',
+        'pengarang' => 'search_author'
+    ];
+
     public function index()
     {
         $books = Book::with('category')
@@ -27,169 +54,153 @@ class BookController extends Controller
         ], 200);
     }
 
-    public function dataTables()
+    /**
+     * UNIFIED DataTables method for both admin and member views
+     * Supports query parameters: ?view=admin|member&category_filter=1&search_title=keyword
+     */
+    public function dataTables(Request $request)
     {
+        $viewType = $this->getUserViewType($request);
         $books = Book::with('category')->select('books.*');
 
         return DataTables::of($books)
             ->addIndexColumn()
-            ->addColumn('image', function ($book) {
-                return '<img src="' . $book->image_url . '" alt="' . $book->judul . '" class="img-thumbnail" style="width: 50px; height: 50px; object-fit: cover;" onerror="this.src=\'' . asset('images/no-image.svg') . '\'">';
-            })
-            ->addColumn('title_year', function ($book) {
-                return '<strong>' . $book->judul . '</strong><br><small class="text-muted">Tahun: ' . $book->tahun . '</small>';
-            })
-            ->addColumn('author_publisher', function ($book) {
-                return $book->pengarang . '<br><small class="text-muted">' . $book->penerbit . '</small>';
-            })
-            ->addColumn('category_name', function ($book) {
-                $categoryName = $book->category ? $book->category->nama_kategori : 'Tanpa Kategori';
-                return '<span class="badge bg-secondary">' . $categoryName . '</span>';
-            })
-            ->addColumn('stock_status', function ($book) {
-                $statusClass = $book->stok > 0 ? 'success' : 'danger';
-                $statusText = $book->stok > 0 ? $book->stok . ' tersedia' : 'Habis';
-                return '<span class="badge bg-' . $statusClass . '">' . $statusText . '</span>';
-            })
-            ->addColumn('action', function ($book) {
-                return '
-                    <div class="btn-group btn-group-sm">
-                        <button class="btn btn-outline-info" onclick="viewBook(' . $book->id . ')" title="Detail">
-                            <i class="bi bi-eye"></i>
-                        </button>
-                        <button class="btn btn-outline-warning" onclick="editBook(' . $book->id . ')" title="Edit">
-                            <i class="bi bi-pencil"></i>
-                        </button>
-                        <button class="btn btn-outline-danger" onclick="deleteBook(' . $book->id . ', \'' . addslashes($book->judul) . '\')" title="Hapus">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
-                ';
-            })
-            ->filter(function ($instance) {
-                $request = request();
+            ->addColumn('image', fn($book) => $this->getBookImageColumn($book))
+            ->addColumn('title_year', fn($book) => $this->getBookTitleColumn($book))
+            ->addColumn('author_publisher', fn($book) => $this->getAuthorPublisherColumn($book, $viewType))
+            ->addColumn('category_name', fn($book) => $this->getCategoryBadgeColumn($book))
+            ->addColumn('stock_status', fn($book) => $this->getStockStatusColumn($book))
+            ->addColumn('action', fn($book) => $this->getBookActionButtons($book, $request->user(), $viewType))
+            ->filter(function ($instance) use ($request) {
+                // Apply search filter
+                $this->applySearchFilter($instance, $request, self::SEARCHABLE_COLUMNS);
 
-                if ($request->get('search')['value']) {
-                    $searchValue = $request->get('search')['value'];
-                    $instance->where(function ($query) use ($searchValue) {
-                        $query->whereRaw('LOWER(judul) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(kode_buku) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereHas('category', function ($q) use ($searchValue) {
-                                  $q->whereRaw('LOWER(nama_kategori) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                              });
-                    })
-                    ->orderByRaw("
-                        CASE
-                            WHEN LOWER(judul) LIKE LOWER('{$searchValue}%') THEN 1
-                            WHEN LOWER(pengarang) LIKE LOWER('{$searchValue}%') THEN 2
-                            WHEN LOWER(judul) LIKE LOWER('%{$searchValue}%') THEN 3
-                            WHEN LOWER(pengarang) LIKE LOWER('%{$searchValue}%') THEN 4
-                            ELSE 5
-                        END
-                    ")
-                    ->orderBy('judul', 'asc');
-                }
-
-                if ($request->get('category_filter')) {
-                    $instance->where('category_id', $request->get('category_filter'));
-                }
-
-                if ($request->get('search_title')) {
-                    $instance->where('judul', 'like', "%" . $request->get('search_title') . "%");
-                }
-                if ($request->get('search_author')) {
-                    $instance->where('pengarang', 'like', "%" . $request->get('search_author') . "%");
-                }
+                // Apply additional filters
+                $this->applyAdditionalFilters($instance, $request, self::FILTERABLE_FIELDS);
             })
             ->rawColumns(['image', 'title_year', 'author_publisher', 'category_name', 'stock_status', 'action'])
             ->make(true);
     }
 
     /**
-     * DataTables untuk halaman member (hanya detail)
-     * URL: GET /api/book/datatables/member
-     * Mengembalikan data dalam format yang dipahami DataTables
+     * Helper methods for DataTables columns
      */
-    public function dataTablesForMember()
+    private function getBookImageColumn($book)
     {
-        $books = Book::with('category')->select('books.*');
-
-        return DataTables::of($books)
-            ->addIndexColumn()
-            ->addColumn('image', function ($book) {
-                $imageUrl = $book->path ? '/storage/' . $book->path : '/images/no-image.svg';
-                return '<img src="' . $imageUrl . '" alt="' . $book->judul . '" class="img-thumbnail" style="width: 50px; height: 60px; object-fit: cover;" onerror="this.src=\'/images/no-image.svg\'">';
-            })
-            ->addColumn('title_year', function ($book) {
-                return '<div>
-                    <strong>' . $book->judul . '</strong><br>
-                    <small class="text-muted">Pengarang: ' . $book->pengarang . '</small><br>
-                    <small class="text-muted">Penerbit: ' . $book->penerbit . ' (' . $book->tahun . ')</small>
-                </div>';
-            })
-            ->addColumn('category_name', function ($book) {
-                $categoryName = $book->category ? $book->category->nama_kategori : 'Tanpa Kategori';
-                return '<span class="badge bg-secondary">' . $categoryName . '</span>';
-            })
-            ->addColumn('stock_status', function ($book) {
-                $statusClass = $book->stok > 0 ? 'success' : 'danger';
-                $statusText = $book->stok > 0 ? $book->stok . ' tersedia' : 'Habis';
-                return '<span class="badge bg-' . $statusClass . '">' . $statusText . '</span>';
-            })
-            ->addColumn('action', function ($book) {
-                return '
-                    <div class="btn-group btn-group-sm">
-                        <button class="btn btn-outline-info" onclick="viewBook(' . $book->id . ')" title="Detail">
-                            <i class="bi bi-eye"></i>
-                        </button>
-                    </div>
-                ';
-            })
-            ->filter(function ($instance) {
-                $request = request();
-
-                if ($request->get('search')['value']) {
-                    $searchValue = $request->get('search')['value'];
-                    $instance->where(function ($query) use ($searchValue) {
-                        $query->whereRaw('LOWER(judul) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(kode_buku) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereHas('category', function ($q) use ($searchValue) {
-                                  $q->whereRaw('LOWER(nama_kategori) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                              });
-                    })
-
-                    ->orderByRaw("
-                        CASE
-                            WHEN LOWER(judul) LIKE LOWER('{$searchValue}%') THEN 1
-                            WHEN LOWER(pengarang) LIKE LOWER('{$searchValue}%') THEN 2
-                            WHEN LOWER(judul) LIKE LOWER('%{$searchValue}%') THEN 3
-                            WHEN LOWER(pengarang) LIKE LOWER('%{$searchValue}%') THEN 4
-                            ELSE 5
-                        END
-                    ")
-                    ->orderBy('judul', 'asc');
-                }
-
-                // Category filter
-                if ($request->get('category_filter')) {
-                    $instance->where('category_id', $request->get('category_filter'));
-                }
-
-                if ($request->get('search_title')) {
-                    $instance->where('judul', 'like', "%" . $request->get('search_title') . "%");
-                }
-                if ($request->get('search_author')) {
-                    $instance->where('pengarang', 'like', "%" . $request->get('search_author') . "%");
-                }
-            })
-            ->rawColumns(['image', 'title_year', 'category_name', 'stock_status', 'action'])
-            ->make(true);
+        return $this->getImageColumn($book, 'path', 'judul', '50px');
     }
 
+    private function getBookTitleColumn($book)
+    {
+        return '<strong>' . $book->judul . '</strong><br>' .
+               '<small class="text-muted">Tahun: ' . $book->tahun . '</small>';
+    }
+
+    private function getAuthorPublisherColumn($book, $viewType)
+    {
+        if ($viewType === 'member') {
+            return '<div>' . $book->pengarang . '<br>' .
+                   '<small class="text-muted">' . $book->penerbit . '</small></div>';
+        }
+
+        return $book->pengarang . '<br><small class="text-muted">' . $book->penerbit . '</small>';
+    }
+
+    private function getCategoryBadgeColumn($book)
+    {
+        $categoryName = $book->category ? $book->category->nama_kategori : 'Tanpa Kategori';
+        return $this->getBadgeColumn($categoryName, 'secondary');
+    }
+
+    private function getStockStatusColumn($book)
+    {
+        $statusClass = $book->stok > 0 ? 'success' : 'danger';
+        $statusText = $book->stok > 0 ? $book->stok . ' tersedia' : 'Habis';
+        return $this->getBadgeColumn($statusText, $statusClass);
+    }
+
+    private function getBookActionButtons($book, $user, $viewType)
+    {
+        $buttons = [
+            [
+                'class' => 'btn-outline-info',
+                'onclick' => 'viewBook(' . $book->id . ')',
+                'title' => 'Detail',
+                'icon' => 'bi bi-eye',
+                'id' => $book->id
+            ]
+        ];
+
+        // Add admin-only buttons
+        if ($user->hasRole('admin') && $viewType !== 'member') {
+            $buttons[] = [
+                'class' => 'btn-outline-warning',
+                'onclick' => 'editBook(' . $book->id . ')',
+                'title' => 'Edit',
+                'icon' => 'bi bi-pencil',
+                'id' => $book->id
+            ];
+
+            $buttons[] = [
+                'class' => 'btn-outline-danger',
+                'onclick' => 'deleteBook(' . $book->id . ', \'' . addslashes($book->judul) . '\')',
+                'title' => 'Hapus',
+                'icon' => 'bi bi-trash',
+                'id' => $book->id
+            ];
+        }
+
+        return $this->getActionButtons($buttons);
+    }
+
+    /**
+     * Search books by title, author, publisher, or category
+     * POST /api/book/search
+     */
+    public function search(Request $request)
+    {
+        $query = $request->input('query', '');
+
+        if (empty(trim($query))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Query pencarian tidak boleh kosong',
+                'data' => [],
+                'query' => $query,
+            ], 400);
+        }
+
+        $books = Book::with(['category'])
+                     ->where(function ($q) use ($query) {
+                         $q->whereRaw('LOWER(judul) LIKE LOWER(?)', ['%' . $query . '%'])
+                           ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ['%' . $query . '%'])
+                           ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ['%' . $query . '%'])
+                           ->orWhereRaw('LOWER(kode_buku) LIKE LOWER(?)', ['%' . $query . '%'])
+                           ->orWhereHas('category', function ($catQuery) use ($query) {
+                               $catQuery->whereRaw('LOWER(nama_kategori) LIKE LOWER(?)', ['%' . $query . '%']);
+                           });
+                     })
+                     ->orderBy('judul')
+                     ->get();
+
+        $books = $books->map(function ($book) {
+            $book->image_url = $book->path ? asset('storage/' . $book->path) : asset('images/no-image.svg');
+            return $book;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Hasil pencarian buku',
+            'data' => $books,
+            'query' => $query,
+            'count' => $books->count(),
+        ], 200);
+    }
+
+    /**
+     * Store a new book
+     * POST /api/book
+     */
     public function store(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -231,6 +242,10 @@ class BookController extends Controller
         ], 201);
     }
 
+    /**
+     * Display the specified book
+     * GET /api/book/{id}
+     */
     public function show($id)
     {
         $book = Book::with('category')->find($id);
@@ -249,6 +264,10 @@ class BookController extends Controller
         ], 404);
     }
 
+    /**
+     * Update the specified book
+     * PUT /api/book/{id}
+     */
     public function update(Request $request, $id)
     {
         $book = Book::find($id);
@@ -273,7 +292,7 @@ class BookController extends Controller
 
         $updateData = $request->except('image');
 
-        // Handle image upload
+        // image upload
         if ($request->hasFile('image')) {
             if ($book->path && Storage::disk('public')->exists($book->path)) {
                 Storage::disk('public')->delete($book->path);
@@ -294,11 +313,19 @@ class BookController extends Controller
         ], 200);
     }
 
+    /**
+     * Remove the specified book from storage
+     * DELETE /api/book/{id}
+     */
     public function destroy($id)
     {
         $book = Book::find($id);
         if (!$book) {
             return response()->json(['success' => false, 'message' => 'Buku tidak ditemukan.'], 404);
+        }
+
+        if ($book->path && Storage::disk('public')->exists($book->path)) {
+            Storage::disk('public')->delete($book->path);
         }
 
         $book->delete();
@@ -310,95 +337,15 @@ class BookController extends Controller
     }
 
     /**
-     * Menampilkan buku berdasarkan kategori.
-     * Endpoint: GET /api/books/category/{category}
-     */
-    public function byCategory($categoryId)
-    {
-        $books = Book::with('category')
-                     ->where('category_id', $categoryId)
-                     ->latest()
-                     ->get();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Daftar buku berdasarkan kategori',
-            'data' => $books,
-        ], 200);
-    }
-
-    /**
-     * Pencarian buku berdasarkan judul, pengarang, atau penerbit.
-     * Endpoint: POST /api/book/search
-     */
-    public function search(Request $request)
-    {
-        $query = $request->input('query', '');
-
-
-        if (empty(trim($query))) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Query pencarian tidak boleh kosong',
-                'data' => [],
-                'query' => $query,
-            ], 400);
-        }
-
-        $books = Book::with(['category'])
-                     ->whereRaw('LOWER(judul) LIKE LOWER(?)', ['%' . $query . '%'])
-                     ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ['%' . $query . '%'])
-                     ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ['%' . $query . '%'])
-                     ->orWhereRaw('LOWER(kode_buku) LIKE LOWER(?)', ['%' . $query . '%'])
-                     ->orWhereHas('category', function ($q) use ($query) {
-                         $q->whereRaw('LOWER(nama_kategori) LIKE LOWER(?)', ['%' . $query . '%']);
-                     })
-                     ->orderBy('judul')
-                     ->get();
-
-        $books = $books->map(function ($book) {
-            $book->image_url = $book->path ? asset('storage/' . $book->path) : asset('images/no-image.svg');
-            return $book;
-        });
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Hasil pencarian buku',
-            'data' => $books,
-            'query' => $query,
-            'count' => $books->count(),
-        ], 200);
-    }
-
-    /**
      * Export data buku ke Excel.
      * Endpoint: GET /api/book/export/excel
      */
     public function exportExcel()
     {
         try {
-            $books = Book::with('category')->get();
+            $filename = 'data_buku_' . date('Y-m-d_His') . '.xlsx';
 
-            $exportData = $books->map(function ($book) {
-                return [
-                    'Kode Buku' => $book->kode_buku,
-                    'Judul' => $book->judul,
-                    'Pengarang' => $book->pengarang,
-                    'Penerbit' => $book->penerbit,
-                    'Tahun' => $book->tahun,
-                    'Kategori' => $book->category->nama_kategori ?? '',
-                    'Stok' => $book->stok,
-                    'Path' => $book->path ?? '',
-                    'Tanggal Dibuat' => $book->created_at->format('Y-m-d H:i:s'),
-                ];
-            });
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Data buku berhasil diekspor',
-                'data' => $exportData,
-                'filename' => 'data_buku_' . date('Y-m-d_His') . '.xlsx',
-            ], 200);
+            return Excel::download(new BooksExport, $filename);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
@@ -415,18 +362,11 @@ class BookController extends Controller
     {
         try {
             $books = Book::with('category')->get();
+            $filename = 'data_buku_' . date('Y-m-d_His') . '.pdf';
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Data buku berhasil diekspor ke PDF',
-                'data' => $books,
-                'filename' => 'data_buku_' . date('Y-m-d_His') . '.pdf',
-                'meta' => [
-                    'total_buku' => $books->count(),
-                    'tanggal_export' => date('Y-m-d H:i:s'),
-                    'exported_by' => Auth::user()->name,
-                ]
-            ], 200);
+            $pdf = Pdf::loadView('exports.books-pdf', compact('books'));
+
+            return $pdf->download($filename);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
@@ -441,43 +381,39 @@ class BookController extends Controller
      */
     public function downloadTemplate()
     {
-        $template = [
-            [
-                'kode_buku' => 'BK001',
-                'judul' => 'Contoh Judul Buku',
-                'pengarang' => 'Nama Pengarang',
-                'penerbit' => 'Nama Penerbit',
-                'tahun' => '2025',
-                'category_id' => '1',
-                'stok' => '5',
-                'path' => 'path/to/book1.pdf',
-            ],
-            [
-                'kode_buku' => 'BK002',
-                'judul' => 'Contoh Judul Buku 2',
-                'pengarang' => 'Nama Pengarang 2',
-                'penerbit' => 'Nama Penerbit 2',
-                'tahun' => '2025',
-                'category_id' => '2',
-                'stok' => '3',
-                'path' => 'path/to/book2.pdf',
-            ]
-        ];
+        try {
+            $templateData = collect([
+                [
+                    'kode_buku' => 'BK001',
+                    'judul' => 'Contoh Judul Buku',
+                    'pengarang' => 'Nama Pengarang',
+                    'penerbit' => 'Nama Penerbit',
+                    'tahun' => '2025',
+                    'category_id' => '1',
+                    'stok' => '5',
+                    'path' => '',
+                ],
+                [
+                    'kode_buku' => 'BK002',
+                    'judul' => 'Contoh Judul Buku 2',
+                    'pengarang' => 'Nama Pengarang 2',
+                    'penerbit' => 'Nama Penerbit 2',
+                    'tahun' => '2025',
+                    'category_id' => '2',
+                    'stok' => '3',
+                    'path' => '',
+                ]
+            ]);
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Template import buku',
-            'template' => $template,
-            'filename' => 'template_import_buku.xlsx',
-            'instructions' => [
-                'Isi data sesuai dengan kolom yang tersedia',
-                'category_id harus sesuai dengan ID kategori yang ada',
-                'kode_buku harus unik (tidak boleh sama)',
-                'Pastikan format tahun berupa angka 4 digit',
-                'Stok harus berupa angka positif',
-                'Path bersifat opsional, bisa diisi dengan lokasi file buku digital'
-            ]
-        ], 200);
+            $filename = 'template_import_buku.xlsx';
+
+            return Excel::download(new \App\Exports\TemplateExport($templateData), $filename);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengunduh template: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -499,65 +435,20 @@ class BookController extends Controller
         }
 
         try {
-            $importData = $request->input('data', []);
+            $file = $request->file('file');
+            $import = new BooksImport();
 
-            $successCount = 0;
-            $failedCount = 0;
-            $errors = [];
-
-            foreach ($importData as $index => $row) {
-                try {
-                    $rowValidator = Validator::make($row, [
-                        'kode_buku' => 'required|string|unique:books',
-                        'judul' => 'required|string|max:255',
-                        'pengarang' => 'required|string',
-                        'penerbit' => 'required|string',
-                        'tahun' => 'required|string|max:4',
-                        'category_id' => 'required|exists:categories,id',
-                        'stok' => 'required|integer|min:0',
-                        'path' => 'nullable|string',
-                    ]);
-
-                    if ($rowValidator->fails()) {
-                        $failedCount++;
-                        $errors[] = [
-                            'row' => $index + 1,
-                            'errors' => $rowValidator->errors()
-                        ];
-                        continue;
-                    }
-
-                    Book::create([
-                        'kode_buku' => $row['kode_buku'],
-                        'category_id' => $row['category_id'],
-                        'judul' => $row['judul'],
-                        'slug' => Str::slug($row['judul']),
-                        'pengarang' => $row['pengarang'],
-                        'penerbit' => $row['penerbit'],
-                        'tahun' => $row['tahun'],
-                        'stok' => $row['stok'],
-                        'path' => $row['path'] ?? null,
-                    ]);
-
-                    $successCount++;
-                } catch (\Exception $e) {
-                    $failedCount++;
-                    $errors[] = [
-                        'row' => $index + 1,
-                        'errors' => [$e->getMessage()]
-                    ];
-                }
-            }
+            Excel::import($import, $file);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Import selesai',
                 'summary' => [
-                    'total_rows' => count($importData),
-                    'success_count' => $successCount,
-                    'failed_count' => $failedCount,
+                    'success_count' => $import->getSuccessCount(),
+                    'failed_count' => $import->getFailedCount(),
+                    'total_rows' => $import->getSuccessCount() + $import->getFailedCount(),
                 ],
-                'errors' => $errors
+                'errors' => $import->getErrors()
             ], 200);
 
         } catch (\Exception $e) {

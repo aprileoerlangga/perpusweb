@@ -225,7 +225,6 @@ $(document).ready(function() {
             $('#totalBooks').text(settings.json.recordsTotal || 0);
         },
         initComplete: function() {
-            // Customize search input placeholder
             $('.dataTables_filter input').attr('placeholder', 'Cari judul, pengarang, kategori...');
         }
     });

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Peminjaman;
 use App\Models\User;
+use App\Traits\DataTablesTrait;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,28 @@ use Yajra\DataTables\Facades\DataTables;
 
 class PeminjamanController extends Controller
 {
+    use DataTablesTrait;
+
+    /**
+     * Searchable columns for DataTables
+     */
+    private const SEARCHABLE_COLUMNS = [
+        'book.judul',
+        'book.pengarang',
+        'member.name',
+        'member.email',
+        'status'
+    ];
+
+    /**
+     * Filterable fields for DataTables
+     */
+    private const FILTERABLE_FIELDS = [
+        'status' => 'status',
+        'id_member' => 'member_id',
+        'id_buku' => 'book_id'
+    ];
+
     public function index()
     {
         $peminjaman = Peminjaman::with('book', 'member')
@@ -29,230 +52,196 @@ class PeminjamanController extends Controller
         ], 200);
     }
 
+    /**
+     * UNIFIED DataTables method for both admin and member views
+     * Supports query parameters: ?view=admin|member&status=PENDING&filter=overdue
+     */
     public function dataTables(Request $request)
     {
-        $query = Peminjaman::with(['book', 'member'])->select('peminjamen.*');
+        $viewType = $this->getUserViewType($request);
+        $statusFilter = $request->get('status');
 
-        return DataTables::eloquent($query)
-            ->addColumn('book_cover', function ($peminjaman) {
-                if ($peminjaman->book && $peminjaman->book->path) {
-                    $imagePath = asset('storage/' . $peminjaman->book->path);
-                } else {
-                    $imagePath = asset('images/no-image.svg');
-                }
-                return "<img src=\"{$imagePath}\" alt=\"Cover\" class=\"img-thumbnail\" style=\"width: 50px; height: 60px; object-fit: cover;\" onerror=\"this.src='" . asset('images/no-image.svg') . "'\">";
+        $query = Peminjaman::with(['book.category', 'member'])->select('peminjamen.*');
+
+        // Apply view-based filtering
+        if ($viewType === 'member') {
+            $query->where('id_member', Auth::id());
+        }
+
+        // Apply basic status filtering (but not TERLAMBAT since it's calculated)
+        if ($statusFilter && $statusFilter !== 'all' && $statusFilter !== '' && $statusFilter !== 'TERLAMBAT') {
+            $query->where('status', strtoupper($statusFilter));
+        }
+
+        $dataTable = DataTables::eloquent($query)
+            ->addColumn('book_cover', fn($peminjaman) => $this->getBookCoverColumn($peminjaman))
+            ->addColumn('book_title', fn($peminjaman) => $this->getBookTitleColumn($peminjaman))
+            ->addColumn('member_name', fn($peminjaman) => $this->getMemberNameColumn($peminjaman, $viewType))
+            ->addColumn('status_badge', fn($peminjaman) => $this->getPeminjamanStatusBadge($peminjaman))
+            ->addColumn('actual_status', fn($peminjaman) => $this->getActualStatus($peminjaman))
+            ->addColumn('action', fn($peminjaman) => $this->getPeminjamanActionButtons($peminjaman, $request->user(), $viewType))
+            ->editColumn('tanggal_peminjaman', fn($peminjaman) => Carbon::parse($peminjaman->tanggal_peminjaman)->format('d/m/Y'))
+            ->editColumn('tanggal_pengembalian', fn($peminjaman) => Carbon::parse($peminjaman->tanggal_pengembalian)->format('d/m/Y'))
+            ->filter(function ($instance) use ($request) {
+                $this->applySearchFilter($instance, $request, self::SEARCHABLE_COLUMNS);
+                $this->applyAdditionalFilters($instance, $request, self::FILTERABLE_FIELDS);
             })
-            ->addColumn('book_title', function ($peminjaman) {
-                $title = $peminjaman->book?->judul ?? '-';
-                $author = $peminjaman->book?->pengarang ?? '';
-                $category = $peminjaman->book?->category?->nama_kategori ?? '';
+            ->rawColumns(['book_cover', 'book_title', 'member_name', 'status_badge', 'action']);
 
-                return "<div>
-                    <strong>{$title}</strong><br>
-                    <small class=\"text-muted\">
-                        <i class=\"fas fa-user\"></i> {$author}<br>
-                        <i class=\"fas fa-tag\"></i> {$category}
-                    </small>
-                </div>";
-            })
-            ->addColumn('member_name', function ($peminjaman) {
-                $name = $peminjaman->member?->name ?? '-';
-                $email = $peminjaman->member?->email ?? '';
-
-                return "<div>
-                    <strong>{$name}</strong><br>
-                    <small class=\"text-muted\">
-                        <i class=\"fas fa-envelope\"></i> {$email}
-                    </small>
-                </div>";
-            })
-            ->addColumn('status_badge', function ($peminjaman) {
-                $class = match($peminjaman->status) {
-                    'DIPINJAM' => 'warning',
-                    'DIKEMBALIKAN' => 'success',
-                    'TERLAMBAT' => 'danger',
-                    'PENDING' => 'info',
-                    'DITOLAK' => 'danger',
-                    default => 'secondary'
-                };
-                return "<span class=\"badge bg-{$class}\">{$peminjaman->status}</span>";
-            })
-            ->addColumn('action', function ($peminjaman) {
-                $actions = '<div class="btn-group btn-group-sm">';
-
-                // Detail button - always available
-                $actions .= '<button class="btn btn-outline-info" onclick="viewPeminjamanDetail(' . $peminjaman->id . ')" title="Detail">
-                                <i class="bi bi-eye"></i>
-                            </button>';
-
-                // Status-specific actions
-                if ($peminjaman->status === 'PENDING') {
-                    $actions .= '<button class="btn btn-outline-success" onclick="approvePeminjaman(' . $peminjaman->id . ')" title="Setujui">
-                                    <i class="bi bi-check-lg"></i>
-                                </button>';
-                    $actions .= '<button class="btn btn-outline-danger" onclick="rejectPeminjaman(' . $peminjaman->id . ')" title="Tolak">
-                                    <i class="bi bi-x-lg"></i>
-                                </button>';
-                }
-
-                $actions .= '</div>';
-
-                return $actions;
-            })
-            ->editColumn('tanggal_peminjaman', function ($peminjaman) {
-                return Carbon::parse($peminjaman->tanggal_peminjaman)->format('d/m/Y');
-            })
-            ->editColumn('tanggal_pengembalian', function ($peminjaman) {
-                return Carbon::parse($peminjaman->tanggal_pengembalian)->format('d/m/Y');
-            })
-            ->filter(function ($instance) {
-                $request = request();
-
-                if ($request->get('search')['value']) {
-                    $searchValue = $request->get('search')['value'];
-
-                    $instance->where(function ($q) use ($searchValue) {
-                        $q->whereHas('book', function ($bookQuery) use ($searchValue) {
-                            $bookQuery->where(function ($bq) use ($searchValue) {
-                                $bq->whereRaw('LOWER(judul) LIKE LOWER(?)', ["%{$searchValue}%"])
-                                  ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                            });
-                        })
-                        ->orWhereHas('member', function ($memberQuery) use ($searchValue) {
-                            $memberQuery->where(function ($mq) use ($searchValue) {
-                                $mq->whereRaw('LOWER(name) LIKE LOWER(?)', ["%{$searchValue}%"])
-                                  ->orWhereRaw('LOWER(email) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                            });
-                        })
-                        ->orWhereRaw('LOWER(status) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                    });
-
-                    $instance->join('books', 'peminjamen.id_buku', '=', 'books.id')
-                            ->leftJoin('users', 'peminjamen.id_member', '=', 'users.id')
-                            ->orderByRaw("
-                                CASE
-                                    WHEN LOWER(books.judul) LIKE LOWER('{$searchValue}%') THEN 1
-                                    WHEN LOWER(books.pengarang) LIKE LOWER('{$searchValue}%') THEN 2
-                                    WHEN LOWER(users.name) LIKE LOWER('{$searchValue}%') THEN 3
-                                    WHEN LOWER(users.email) LIKE LOWER('{$searchValue}%') THEN 4
-                                    WHEN LOWER(peminjamen.status) LIKE LOWER('{$searchValue}%') THEN 5
-                                    ELSE 6
-                                END
-                            ")
-                            ->orderBy('books.judul', 'asc');
-                }
-            })
-            ->filterColumn('book_title', function ($query, $keyword) {
-                $query->whereHas('book', function ($q) use ($keyword) {
-                    $q->where('judul', 'like', "%{$keyword}%");
-                });
-            })
-            ->filterColumn('member_name', function ($query, $keyword) {
-                $query->whereHas('member', function ($q) use ($keyword) {
-                    $q->where('name', 'like', "%{$keyword}%");
-                });
-            })
-            ->rawColumns(['book_cover', 'book_title', 'member_name', 'status_badge', 'action'])
-            ->make(true);
-    }
-
-    public function dataTablesWithFilter(Request $request, $status = null)
-    {
-        $query = Peminjaman::with(['book', 'member'])->select('peminjamen.*');
-
-        if ($status && $status !== 'all') {
-            if ($status === 'TERLAMBAT') {
+        // Apply post-processing filter for TERLAMBAT status
+        if ($statusFilter === 'TERLAMBAT') {
+            $dataTable->filter(function($query) {
                 $query->where('status', 'DIPINJAM')
                       ->where('tanggal_pengembalian', '<', Carbon::now()->format('Y-m-d'));
-            } else {
-                $query->where('status', $status);
+            });
+        }
+
+        return $dataTable->make(true);
+    }
+
+    /**
+     * Helper methods for DataTables columns
+     */
+    private function getBookCoverColumn($peminjaman)
+    {
+        if ($peminjaman->book && $peminjaman->book->path) {
+            $imagePath = asset('storage/' . $peminjaman->book->path);
+        } else {
+            $imagePath = asset('images/no-image.svg');
+        }
+
+        return $this->getImageColumn($peminjaman->book, 'path', 'judul', '50px');
+    }
+
+    private function getBookTitleColumn($peminjaman)
+    {
+        $title = $peminjaman->book?->judul ?? '-';
+        $author = $peminjaman->book?->pengarang ?? '';
+        $category = $peminjaman->book?->category?->nama_kategori ?? '';
+
+        return "<div>
+            <strong>{$title}</strong><br>
+            <small class=\"text-muted\">
+                <i class=\"fas fa-user\"></i> {$author}<br>
+                <i class=\"fas fa-tag\"></i> {$category}
+            </small>
+        </div>";
+    }
+
+    private function getMemberNameColumn($peminjaman, $viewType)
+    {
+        if ($viewType === 'member') {
+            return '';
+        }
+
+        $name = $peminjaman->member?->name ?? '-';
+        $email = $peminjaman->member?->email ?? '';
+
+        return "<div>
+            <strong>{$name}</strong><br>
+            <small class=\"text-muted\">
+                <i class=\"fas fa-envelope\"></i> {$email}
+            </small>
+        </div>";
+    }
+
+    /**
+     * Get actual status for filtering purposes
+     */
+    private function getActualStatus($peminjaman)
+    {
+        $actualStatus = $peminjaman->status;
+
+        // Check if the loan is overdue
+        if ($peminjaman->status === 'DIPINJAM') {
+            $returnDate = Carbon::parse($peminjaman->tanggal_pengembalian);
+            $today = Carbon::now();
+
+            if ($returnDate->isBefore($today->startOfDay())) {
+                $actualStatus = 'TERLAMBAT';
             }
         }
 
-        return DataTables::eloquent($query)
-            ->addColumn('book_cover', function ($peminjaman) {
-                if ($peminjaman->book && $peminjaman->book->path) {
-                    $imagePath = asset('storage/' . $peminjaman->book->path);
-                } else {
-                    $imagePath = asset('images/no-image.svg');
-                }
-                return "<img src=\"{$imagePath}\" alt=\"Cover\" class=\"img-thumbnail\" style=\"width: 50px; height: 60px; object-fit: cover;\" onerror=\"this.src='" . asset('images/no-image.svg') . "'\">";
-            })
-            ->addColumn('book_title', function ($peminjaman) {
-                $title = $peminjaman->book?->judul ?? '-';
-                $author = $peminjaman->book?->pengarang ?? '';
-                $category = $peminjaman->book?->category?->nama_kategori ?? '';
-
-                return "<div>
-                    <strong>{$title}</strong><br>
-                    <small class=\"text-muted\">
-                        <i class=\"fas fa-user\"></i> {$author}<br>
-                        <i class=\"fas fa-tag\"></i> {$category}
-                    </small>
-                </div>";
-            })
-            ->addColumn('member_name', function ($peminjaman) {
-                $name = $peminjaman->member?->name ?? '-';
-                $email = $peminjaman->member?->email ?? '';
-
-                return "<div>
-                    <strong>{$name}</strong><br>
-                    <small class=\"text-muted\">
-                        <i class=\"fas fa-envelope\"></i> {$email}
-                    </small>
-                </div>";
-            })
-            ->addColumn('status_badge', function ($peminjaman) {
-                $class = match($peminjaman->status) {
-                    'DIPINJAM' => 'warning',
-                    'DIKEMBALIKAN' => 'success',
-                    'TERLAMBAT' => 'danger',
-                    'PENDING' => 'info',
-                    'DITOLAK' => 'danger',
-                    default => 'secondary'
-                };
-                return "<span class=\"badge bg-{$class}\">{$peminjaman->status}</span>";
-            })
-            ->addColumn('action', function ($peminjaman) {
-                $actions = '<div class="btn-group btn-group-sm">';
-
-                $actions .= '<button class="btn btn-outline-info" onclick="viewPeminjamanDetail(' . $peminjaman->id . ')" title="Detail">
-                                <i class="bi bi-eye"></i>
-                            </button>';
-
-                if ($peminjaman->status === 'PENDING') {
-                    $actions .= '<button class="btn btn-outline-success" onclick="approvePeminjaman(' . $peminjaman->id . ')" title="Setujui">
-                                    <i class="bi bi-check-lg"></i>
-                                </button>';
-                    $actions .= '<button class="btn btn-outline-danger" onclick="rejectPeminjaman(' . $peminjaman->id . ')" title="Tolak">
-                                    <i class="bi bi-x-lg"></i>
-                                </button>';
-                }
-
-                $actions .= '</div>';
-
-                return $actions;
-            })
-            ->editColumn('tanggal_peminjaman', function ($peminjaman) {
-                return Carbon::parse($peminjaman->tanggal_peminjaman)->format('d/m/Y');
-            })
-            ->editColumn('tanggal_pengembalian', function ($peminjaman) {
-                return Carbon::parse($peminjaman->tanggal_pengembalian)->format('d/m/Y');
-            })
-            ->filterColumn('book_title', function ($query, $keyword) {
-                $query->whereHas('book', function ($q) use ($keyword) {
-                    $q->where('judul', 'like', "%{$keyword}%");
-                });
-            })
-            ->filterColumn('member_name', function ($query, $keyword) {
-                $query->whereHas('member', function ($q) use ($keyword) {
-                    $q->where('name', 'like', "%{$keyword}%");
-                });
-            })
-            ->rawColumns(['book_cover', 'book_title', 'member_name', 'status_badge', 'action'])
-            ->make(true);
+        return $actualStatus;
     }
 
+    private function getPeminjamanStatusBadge($peminjaman)
+    {
+        $displayStatus = $peminjaman->status;
+
+        // Check if the loan is overdue - override status display
+        if ($peminjaman->status === 'DIPINJAM') {
+            $returnDate = Carbon::parse($peminjaman->tanggal_pengembalian);
+            $today = Carbon::now();
+
+            if ($returnDate->isBefore($today->startOfDay())) {
+                $displayStatus = 'TERLAMBAT';
+            }
+        }
+
+        $statusClasses = [
+            'DIPINJAM' => 'warning',
+            'DIKEMBALIKAN' => 'success',
+            'TERLAMBAT' => 'danger',
+            'PENDING' => 'info',
+            'DITOLAK' => 'danger',
+        ];
+
+        $statusLabels = [
+            'DIPINJAM' => '📖 Dipinjam',
+            'DIKEMBALIKAN' => '✅ Dikembalikan',
+            'TERLAMBAT' => '🚨 Terlambat',
+            'PENDING' => '🕐 Pending',
+            'DITOLAK' => '❌ Ditolak',
+        ];
+
+        $badgeClass = $statusClasses[$displayStatus] ?? 'secondary';
+        $badgeLabel = $statusLabels[$displayStatus] ?? $displayStatus;
+
+        return '<span class="badge bg-' . $badgeClass . '">' . $badgeLabel . '</span>';
+    }
+
+    private function getPeminjamanActionButtons($peminjaman, $user, $viewType)
+    {
+        $buttons = [];
+
+        // View detail button - available for all
+        $buttons[] = [
+            'class' => 'btn-outline-info',
+            'onclick' => 'viewPeminjamanDetail(' . $peminjaman->id . ')',
+            'title' => 'Detail',
+            'icon' => 'bi bi-eye',
+            'id' => $peminjaman->id
+        ];
+
+        // Admin-only actions
+        if ($user->hasRole('admin') && $viewType !== 'member') {
+            if ($peminjaman->status === 'PENDING') {
+                $buttons[] = [
+                    'class' => 'btn-outline-success',
+                    'onclick' => 'approvePeminjaman(' . $peminjaman->id . ')',
+                    'title' => 'Setujui',
+                    'icon' => 'bi bi-check-lg',
+                    'id' => $peminjaman->id
+                ];
+
+                $buttons[] = [
+                    'class' => 'btn-outline-danger',
+                    'onclick' => 'rejectPeminjaman(' . $peminjaman->id . ')',
+                    'title' => 'Tolak',
+                    'icon' => 'bi bi-x-lg',
+                    'id' => $peminjaman->id
+                ];
+            }
+        }
+
+        return $this->getActionButtons($buttons);
+    }
+
+    /**
+     * Get member's borrowing history
+     * GET /api/peminjaman
+     */
     public function myPeminjaman()
     {
         $peminjaman = Peminjaman::with('book', 'member')
@@ -268,137 +257,9 @@ class PeminjamanController extends Controller
         ], 200);
     }
 
-    public function dataTablesForMember(Request $request)
-    {
-        $query = Peminjaman::with(['book.category', 'member'])
-                          ->where('id_member', Auth::id())
-                          ->select('peminjamen.*');
-
-        return DataTables::eloquent($query)
-            ->addIndexColumn()
-            ->editColumn('book', function ($peminjaman) {
-                if ($peminjaman->book) {
-                    $imageUrl = $peminjaman->book->path ? '/storage/' . $peminjaman->book->path : '/images/no-image.svg';
-                    return [
-                        'id' => $peminjaman->book->id,
-                        'judul' => $peminjaman->book->judul,
-                        'pengarang' => $peminjaman->book->pengarang,
-                        'penerbit' => $peminjaman->book->penerbit,
-                        'tahun' => $peminjaman->book->tahun,
-                        'image_url' => $imageUrl,
-                        'category' => $peminjaman->book->category
-                    ];
-                }
-                return null;
-            })
-            ->addColumn('action', function ($peminjaman) {
-                return '
-                    <div class="btn-group btn-group-sm">
-                        <button class="btn btn-outline-info" onclick="viewDetail(' . $peminjaman->id . ')" title="Detail">
-                            <i class="bi bi-eye"></i>
-                        </button>
-                    </div>
-                ';
-            })
-            ->filter(function ($instance) {
-                $request = request();
-
-                if ($request->get('search')['value']) {
-                    $searchValue = $request->get('search')['value'];
-                    $instance->whereHas('book', function ($query) use ($searchValue) {
-                        $query->where(function ($q) use ($searchValue) {
-                            $q->whereRaw('LOWER(judul) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                        });
-                    });
-
-                    $instance->join('books', 'peminjamen.id_buku', '=', 'books.id')
-                            ->orderByRaw("
-                                CASE
-                                    WHEN LOWER(books.judul) LIKE LOWER('{$searchValue}%') THEN 1
-                                    WHEN LOWER(books.pengarang) LIKE LOWER('{$searchValue}%') THEN 2
-                                    WHEN LOWER(books.judul) LIKE LOWER('%{$searchValue}%') THEN 3
-                                    WHEN LOWER(books.pengarang) LIKE LOWER('%{$searchValue}%') THEN 4
-                                    ELSE 5
-                                END
-                            ")
-                            ->orderBy('books.judul', 'asc');
-                }
-            })
-            ->rawColumns(['action'])
-            ->make(true);
-    }
-
-    public function dataTablesForMemberWithFilter(Request $request, $status = null)
-    {
-        $query = Peminjaman::with(['book.category', 'member'])
-                          ->where('id_member', Auth::id())
-                          ->select('peminjamen.*');
-
-        if ($status && $status !== 'all') {
-            $query->where('status', strtoupper($status));
-        }
-
-        return DataTables::eloquent($query)
-            ->addIndexColumn()
-            ->editColumn('book', function ($peminjaman) {
-                if ($peminjaman->book) {
-                    $imageUrl = $peminjaman->book->path ? '/storage/' . $peminjaman->book->path : '/images/no-image.svg';
-                    return [
-                        'id' => $peminjaman->book->id,
-                        'judul' => $peminjaman->book->judul,
-                        'pengarang' => $peminjaman->book->pengarang,
-                        'penerbit' => $peminjaman->book->penerbit,
-                        'tahun' => $peminjaman->book->tahun,
-                        'image_url' => $imageUrl,
-                        'category' => $peminjaman->book->category
-                    ];
-                }
-                return null;
-            })
-            ->addColumn('action', function ($peminjaman) {
-                return '
-                    <div class="btn-group btn-group-sm">
-                        <button class="btn btn-outline-info" onclick="viewDetail(' . $peminjaman->id . ')" title="Detail">
-                            <i class="bi bi-eye"></i>
-                        </button>
-                    </div>
-                ';
-            })
-            ->filter(function ($instance) use ($status) {
-                $request = request();
-
-                if ($request->get('search')['value']) {
-                    $searchValue = $request->get('search')['value'];
-                    $instance->whereHas('book', function ($query) use ($searchValue) {
-                        $query->where(function ($q) use ($searchValue) {
-                            $q->whereRaw('LOWER(judul) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(pengarang) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(penerbit) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                        });
-                    });
-
-                    $instance->join('books', 'peminjamen.id_buku', '=', 'books.id')
-                            ->orderByRaw("
-                                CASE
-                                    WHEN LOWER(books.judul) LIKE LOWER('{$searchValue}%') THEN 1
-                                    WHEN LOWER(books.pengarang) LIKE LOWER('{$searchValue}%') THEN 2
-                                    WHEN LOWER(books.judul) LIKE LOWER('%{$searchValue}%') THEN 3
-                                    WHEN LOWER(books.pengarang) LIKE LOWER('%{$searchValue}%') THEN 4
-                                    ELSE 5
-                                END
-                            ")
-                            ->orderBy('books.judul', 'asc');
-                }
-            })
-            ->rawColumns(['action'])
-            ->make(true);
-    }
-
     /**
-     * Pinjam buku untuk member (member dapat mengisi tanggal sendiri).
-     * Endpoint: POST /api/peminjaman/book/{bukuId}
+     * Request borrowing a book (Member only)
+     * POST /api/peminjaman/book/{bukuId}
      */
     public function pinjamBuku(Request $request, $bukuId)
     {
@@ -456,7 +317,7 @@ class PeminjamanController extends Controller
                 'id_member'             => $memberId,
                 'tanggal_peminjaman'    => $tanggalPeminjaman->format('Y-m-d'),
                 'tanggal_pengembalian'  => $tanggalPengembalian->format('Y-m-d'),
-                'status'                => 'PENDING', // Status pending untuk persetujuan admin
+                'status'                => 'PENDING',
             ]);
 
 
@@ -527,41 +388,6 @@ class PeminjamanController extends Controller
             'success' => true,
             'message' => 'Detail peminjaman',
             'data' => $peminjaman,
-        ], 200);
-    }
-
-    /**
-     * Filter peminjaman berdasarkan status.
-     * Endpoint: GET /api/peminjaman/filter/status/{status}
-     */
-    public function filterByStatus($status)
-    {
-        $validStatus = ['PENDING', 'DIPINJAM', 'DIKEMBALIKAN', 'DITOLAK', 'TERLAMBAT'];
-
-        if (!in_array($status, $validStatus)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Status tidak valid. Gunakan: PENDING, DIPINJAM, DIKEMBALIKAN, DITOLAK, atau TERLAMBAT',
-            ], 400);
-        }
-
-        $query = Peminjaman::with(['book', 'member']);
-
-        if ($status === 'TERLAMBAT') {
-            $query->where('status', 'DIPINJAM')
-                  ->where('tanggal_pengembalian', '<', Carbon::now()->format('Y-m-d'));
-        } else {
-            $query->where('status', $status);
-        }
-
-        $peminjaman = $query->latest()->get();
-
-        return response()->json([
-            'success' => true,
-            'message' => "Daftar peminjaman dengan status: {$status}",
-            'data' => $peminjaman,
-            'total' => $peminjaman->count(),
-            'status_filter' => $status,
         ], 200);
     }
 

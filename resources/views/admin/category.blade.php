@@ -93,14 +93,12 @@ let editingCategoryId = null;
 $(document).ready(function() {
     loadCategories();
 
-    // Search on enter
     $('#searchInput').keypress(function(e) {
         if (e.which == 13) {
             searchCategories();
         }
     });
 
-    // Form submit
     $('#categoryForm').on('submit', function(e) {
         e.preventDefault();
         saveCategory();
@@ -116,7 +114,7 @@ function loadCategories() {
     }
 
     $.ajax({
-        url: '/api/category/all',
+        url: '/api/category',
         type: 'GET',
         headers: {
             'Authorization': 'Bearer ' + token
@@ -207,19 +205,17 @@ function saveCategory() {
         return;
     }
 
-    // Client validation
     if (!nama) {
         $('#categoryName').addClass('is-invalid');
         $('#categoryNameError').text('Nama kategori wajib diisi');
         return;
     }
 
-    // Show loading
     $('#saveSpinner').removeClass('d-none');
     $('#saveBtn').prop('disabled', true);
     $('#saveText').text('Menyimpan...');
 
-    const url = editingCategoryId ? `/api/category/${editingCategoryId}/update` : '/api/category/create';
+    const url = editingCategoryId ? `/api/category/${editingCategoryId}` : '/api/category';
     const method = editingCategoryId ? 'PUT' : 'POST';
 
     $.ajax({
@@ -300,7 +296,7 @@ function deleteCategory(id, nama) {
             }
 
             $.ajax({
-                url: `/api/category/${id}/delete`,
+                url: `/api/category/${id}`,
                 type: 'DELETE',
                 headers: {
                     'Authorization': 'Bearer ' + token
@@ -351,7 +347,6 @@ function searchCategories() {
         return;
     }
 
-    // Filter displayed categories
     const rows = $('#categoriesTableBody tr');
     let visibleCount = 0;
 

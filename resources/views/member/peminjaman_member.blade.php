@@ -51,6 +51,7 @@
                 <option value="">Semua Status</option>
                 <option value="PENDING">Menunggu Persetujuan</option>
                 <option value="DIPINJAM">Sedang Dipinjam</option>
+                <option value="TERLAMBAT">Terlambat</option>
                 <option value="DIKEMBALIKAN">Sudah Dikembalikan</option>
                 <option value="DITOLAK">Ditolak</option>
             </select>
@@ -205,17 +206,39 @@ function initializePeminjamanTable() {
             },
             {
                 data: 'status',
-                render: function(data) {
+                render: function(data, type, row) {
+                    let displayStatus = data;
+                    let badgeClass = '';
+
                     if (data === 'DIPINJAM') {
-                        return '<span class="badge bg-warning">Sedang Dipinjam</span>';
+                        const returnDate = new Date(row.tanggal_pengembalian);
+                        const today = new Date();
+                        today.setHours(0,0,0,0);
+                        returnDate.setHours(0,0,0,0);
+
+                        if (returnDate < today) {
+                            displayStatus = 'TERLAMBAT';
+                            badgeClass = 'bg-danger';
+                        } else {
+                            badgeClass = 'bg-warning';
+                        }
                     } else if (data === 'DIKEMBALIKAN') {
-                        return '<span class="badge bg-success">Dikembalikan</span>';
+                        badgeClass = 'bg-success';
                     } else if (data === 'PENDING') {
-                        return '<span class="badge bg-info">Menunggu Persetujuan</span>';
+                        badgeClass = 'bg-info';
                     } else if (data === 'DITOLAK') {
-                        return '<span class="badge bg-danger">Ditolak</span>';
+                        badgeClass = 'bg-danger';
+                    } else {
+                        badgeClass = 'bg-secondary';
                     }
-                    return '<span class="badge bg-secondary">' + data + '</span>';
+
+                    const statusText = displayStatus === 'DIPINJAM' ? 'Sedang Dipinjam' :
+                                     displayStatus === 'TERLAMBAT' ? 'Terlambat' :
+                                     displayStatus === 'DIKEMBALIKAN' ? 'Dikembalikan' :
+                                     displayStatus === 'PENDING' ? 'Menunggu Persetujuan' :
+                                     displayStatus === 'DITOLAK' ? 'Ditolak' : displayStatus;
+
+                    return `<span class="badge ${badgeClass}">${statusText}</span>`;
                 }
             },
             {
@@ -263,6 +286,9 @@ function initializePeminjamanTable() {
         },
         initComplete: function() {
             $('.dataTables_filter input').attr('placeholder', 'Cari berdasarkan judul buku, pengarang...');
+        },
+        drawCallback: function(settings) {
+            $('#totalPeminjaman').text(settings.json.recordsTotal || 0);
         }
     });
 }
@@ -275,7 +301,8 @@ function filterByStatus() {
         newUrl = `/api/peminjaman/datatables/member/filter/${status}`;
     }
 
-    peminjamanTable.ajax.url(newUrl).load();
+    peminjamanTable.ajax.url(newUrl).load(function() {
+    });
 }
 
 function reloadTable() {
@@ -298,8 +325,43 @@ function viewDetail(id) {
                 const book = peminjaman.book;
 
                 let targetReturn = '';
+                let statusInfo = '';
+                let actualStatus = peminjaman.status;
+
                 if (peminjaman.status === 'DIPINJAM') {
                     const targetDate = new Date(peminjaman.tanggal_pengembalian);
+                    const today = new Date();
+                    today.setHours(0,0,0,0);
+                    targetDate.setHours(0,0,0,0);
+
+                    const diffTime = targetDate - today;
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                    if (targetDate < today) {
+                        actualStatus = 'TERLAMBAT';
+                        statusInfo = `
+                            <div class="alert alert-danger mt-2">
+                                <strong>⚠️ Buku Terlambat!</strong><br>
+                                Buku ini sudah terlambat dikembalikan sebanyak <strong>${Math.abs(diffDays)} hari</strong>.
+                                Segera kembalikan untuk menghindari denda.
+                            </div>
+                        `;
+                    } else if (diffDays === 0) {
+                        statusInfo = `
+                            <div class="alert alert-warning mt-2">
+                                <strong>⏰ Jatuh Tempo Hari Ini!</strong><br>
+                                Buku ini harus dikembalikan hari ini.
+                            </div>
+                        `;
+                    } else if (diffDays <= 2) {
+                        statusInfo = `
+                            <div class="alert alert-info mt-2">
+                                <strong>📅 Hampir Jatuh Tempo!</strong><br>
+                                Buku ini akan jatuh tempo dalam <strong>${diffDays} hari</strong>.
+                            </div>
+                        `;
+                    }
+
                     targetReturn = `
                         <tr>
                             <td><strong>Target Pengembalian</strong></td>
@@ -356,15 +418,19 @@ function viewDetail(id) {
                                 ${actualReturn}
                                 <tr>
                                     <td><strong>Status</strong></td>
-                                    <td>: <span class="badge ${peminjaman.status === 'DIPINJAM' ? 'bg-warning' :
-                                         peminjaman.status === 'DIKEMBALIKAN' ? 'bg-success' :
-                                         peminjaman.status === 'PENDING' ? 'bg-info' : 'bg-danger'}">${
-                                         peminjaman.status === 'DIPINJAM' ? 'Sedang Dipinjam' :
-                                         peminjaman.status === 'DIKEMBALIKAN' ? 'Dikembalikan' :
-                                         peminjaman.status === 'PENDING' ? 'Menunggu Persetujuan' : 'Ditolak'
+                                    <td>: <span class="badge ${
+                                         actualStatus === 'DIPINJAM' ? 'bg-warning' :
+                                         actualStatus === 'TERLAMBAT' ? 'bg-danger' :
+                                         actualStatus === 'DIKEMBALIKAN' ? 'bg-success' :
+                                         actualStatus === 'PENDING' ? 'bg-info' : 'bg-danger'}">${
+                                         actualStatus === 'DIPINJAM' ? 'Sedang Dipinjam' :
+                                         actualStatus === 'TERLAMBAT' ? 'Terlambat' :
+                                         actualStatus === 'DIKEMBALIKAN' ? 'Dikembalikan' :
+                                         actualStatus === 'PENDING' ? 'Menunggu Persetujuan' : 'Ditolak'
                                     }</span></td>
                                 </tr>
                             </table>
+                            ${statusInfo}
                         </div>
                     </div>
                 `;

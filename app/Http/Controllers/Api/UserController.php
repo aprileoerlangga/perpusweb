@@ -4,18 +4,32 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Traits\DataTablesTrait;
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
 
 class UserController extends Controller
 {
+    use DataTablesTrait;
+
     /**
-     * Display a listing of users
-     * URL: GET /api/user/all
+     * Searchable columns for DataTables
+     */
+    private const SEARCHABLE_COLUMNS = [
+        'name',
+        'email'
+    ];
+
+    /**
+     * Display a listing of users (members only)
+     * GET /api/user
      */
     public function index()
     {
         $users = User::with('roles')
+                     ->whereHas('roles', function($q) {
+                         $q->where('name', 'member');
+                     })
                      ->latest()
                      ->filter(request(['search']))
                      ->get();
@@ -28,41 +42,22 @@ class UserController extends Controller
     }
 
     /**
-     * DataTables untuk halaman admin manajemen member
-     * URL: GET /api/user/datatables
-     * Mengembalikan data dalam format yang dipahami DataTables
+     * DataTables for admin member management
+     * GET /api/user/datatables
      */
     public function dataTables(Request $request)
     {
-        $query = User::select('users.*');
+        $query = User::select('users.*')
+                     ->whereHas('roles', function($q) {
+                         $q->where('name', 'member');
+                     });
 
         return DataTables::eloquent($query)
             ->addIndexColumn()
-            ->editColumn('created_at', function ($user) {
-                return $user->created_at->format('d/m/Y H:i');
-            })
-            ->filter(function ($instance) {
-                $request = request();
-
-                // Global search dengan prioritas
-                if ($request->has('search') && $request->search['value']) {
-                    $searchValue = $request->search['value'];
-                    $instance->where(function($query) use ($searchValue) {
-                        $query->whereRaw('LOWER(name) LIKE LOWER(?)', ["%{$searchValue}%"])
-                              ->orWhereRaw('LOWER(email) LIKE LOWER(?)', ["%{$searchValue}%"]);
-                    })
-                    // Prioritas: yang dimulai dengan huruf yang dicari muncul lebih dulu
-                    ->orderByRaw("
-                        CASE
-                            WHEN LOWER(name) LIKE LOWER('{$searchValue}%') THEN 1
-                            WHEN LOWER(email) LIKE LOWER('{$searchValue}%') THEN 2
-                            WHEN LOWER(name) LIKE LOWER('%{$searchValue}%') THEN 3
-                            WHEN LOWER(email) LIKE LOWER('%{$searchValue}%') THEN 4
-                            ELSE 5
-                        END
-                    ")
-                    ->orderBy('name', 'asc');
-                }
+            ->editColumn('created_at', fn($user) => $user->created_at->format('d/m/Y'))
+            ->filter(function ($instance) use ($request) {
+                // Apply search filter using trait
+                $this->applySearchFilter($instance, $request, self::SEARCHABLE_COLUMNS);
             })
             ->make(true);
     }

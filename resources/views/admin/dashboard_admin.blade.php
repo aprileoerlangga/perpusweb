@@ -7,6 +7,9 @@
 
 @endsection
 
+@push('styles')
+@endpush
+
 @section('content')
 <div class="container-fluid">
     <!-- Stats Cards -->
@@ -73,30 +76,6 @@
         </div>
     </div>
 
-    <!-- Charts Row -->
-    <div class="row mb-4">
-        <div class="col-md-8">
-            <div class="card">
-                <div class="card-header">
-                    <h5><i class="bi bi-bar-chart"></i> Statistik Peminjaman Bulanan</h5>
-                </div>
-                <div class="card-body">
-                    <canvas id="borrowingChart" width="400" height="200"></canvas>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-header">
-                    <h5><i class="bi bi-pie-chart"></i> Kategori Buku Populer</h5>
-                </div>
-                <div class="card-body">
-                    <canvas id="categoryChart" width="400" height="200"></canvas>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- Recent Activities -->
     <div class="row">
         <div class="col-md-8">
@@ -154,8 +133,6 @@
 @endsection
 
 @push('scripts')
-<!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
 $(document).ready(function() {
@@ -172,11 +149,9 @@ $(document).ready(function() {
         }
     });
 
-    // Load dashboard data
     loadDashboardStats();
     loadRecentBorrowings();
     loadNotifications();
-    initCharts();
 });
 
 function loadDashboardStats() {
@@ -192,8 +167,12 @@ function loadDashboardStats() {
             if (response.success) {
                 $('#totalMembers').text(response.data.total_member || 0);
                 $('#totalBooks').text(response.data.total_buku || 0);
-                $('#activeBorrowings').text(response.data.buku_dipinjam || 0);
-                $('#overdueBorrowings').text(response.data.buku_terlambat || 0);
+
+                const totalDipinjam = response.data.buku_dipinjam || 0;
+                const totalTerlambat = response.data.buku_terlambat || 0;
+
+                $('#activeBorrowings').text(totalDipinjam);
+                $('#overdueBorrowings').text(totalTerlambat);
             }
         },
         error: function(xhr) {
@@ -216,8 +195,20 @@ function loadRecentBorrowings() {
             let html = '';
             if (response.success && response.data && response.data.length > 0) {
                 response.data.slice(0, 5).forEach(function(item) {
-                    const statusClass = getStatusClass(item.status);
-                    const statusText = getStatusText(item.status);
+                    let actualStatus = item.status;
+                    if (item.status === 'DIPINJAM' && item.tanggal_pengembalian) {
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        const returnDate = new Date(item.tanggal_pengembalian);
+                        returnDate.setHours(0, 0, 0, 0);
+
+                        if (returnDate < today) {
+                            actualStatus = 'TERLAMBAT';
+                        }
+                    }
+
+                    const statusClass = getStatusClass(actualStatus);
+                    const statusText = getStatusText(actualStatus);
 
                     html += `
                         <tr>
@@ -265,7 +256,6 @@ function loadRecentBorrowings() {
 function loadNotifications() {
     const token = localStorage.getItem('token');
 
-    // Load notifikasi
     $.ajax({
         url: '/api/peminjaman/dashboard/stats',
         type: 'GET',
@@ -353,53 +343,14 @@ function loadNotifications() {
     });
 }
 
-function initCharts() {
-    const borrowingCtx = document.getElementById('borrowingChart').getContext('2d');
-    new Chart(borrowingCtx, {
-        type: 'line',
-        data: {
-            labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-            datasets: [{
-                label: 'Peminjaman',
-                data: [12, 19, 3, 5, 2, 3],
-                borderColor: 'rgb(75, 192, 192)',
-                tension: 0.1
-            }]
-        },
-        options: {
-            responsive: true,
-            scales: {
-                y: {
-                    beginAtZero: true
-                }
-            }
-        }
-    });
-
-    const categoryCtx = document.getElementById('categoryChart').getContext('2d');
-    new Chart(categoryCtx, {
-        type: 'doughnut',
-        data: {
-            labels: ['Fiksi', 'Non-Fiksi', 'Sains', 'Sejarah'],
-            datasets: [{
-                data: [30, 25, 25, 20],
-                backgroundColor: [
-                    'rgb(255, 99, 132)',
-                    'rgb(54, 162, 235)',
-                    'rgb(255, 205, 86)',
-                    'rgb(75, 192, 192)'
-                ]
-            }]
-        },
-        options: {
-            responsive: true
-        }
-    });
+function viewBorrowing(id) {
+    window.location.href = `/peminjaman`;
 }
 
 function getStatusClass(status) {
     switch(status) {
         case 'DIPINJAM': return 'bg-warning';
+        case 'TERLAMBAT': return 'bg-danger';
         case 'DIKEMBALIKAN': return 'bg-success';
         case 'PENDING': return 'bg-info';
         case 'DITOLAK': return 'bg-danger';
@@ -410,15 +361,12 @@ function getStatusClass(status) {
 function getStatusText(status) {
     switch(status) {
         case 'DIPINJAM': return 'Sedang Dipinjam';
+        case 'TERLAMBAT': return 'Terlambat';
         case 'DIKEMBALIKAN': return 'Dikembalikan';
         case 'PENDING': return 'Menunggu Persetujuan';
         case 'DITOLAK': return 'Ditolak';
         default: return 'Unknown';
     }
-}
-
-function viewBorrowing(id) {
-    window.location.href = `/peminjaman`;
 }
 
 function refreshStats() {

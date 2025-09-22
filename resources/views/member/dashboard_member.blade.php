@@ -7,7 +7,6 @@
     <div class="row">
         <div class="col-12">
             <div class="d-flex justify-content-between align-items-center mb-4">
-                <h2>Dashboard Member</h2>
                 <div class="text-muted">
                     <i class="bi bi-person-circle"></i> Selamat datang, <span id="memberName">Member</span>
                 </div>
@@ -38,7 +37,7 @@
                     <div class="d-flex justify-content-between">
                         <div>
                             <h4 id="myBorrowings">-</h4>
-                            <p class="mb-0">Peminjaman Aktif</p>
+                            <p class="mb-0">Sedang Dipinjam</p>
                         </div>
                         <div class="align-self-center">
                             <i class="bi bi-clock-history" style="font-size: 2rem;"></i>
@@ -115,26 +114,6 @@
             </div>
         </div>
     </div>
-
-    <!-- Overdue Books Alert -->
-    <div class="row mt-4" id="overdueSection" style="display: none;">
-        <div class="col-12">
-            <div class="card border-danger">
-                <div class="card-header bg-danger text-white">
-                    <h5><i class="bi bi-exclamation-triangle"></i> Buku Terlambat Dikembalikan</h5>
-                </div>
-                <div class="card-body">
-                    <div class="alert alert-danger" role="alert">
-                        <i class="bi bi-exclamation-circle"></i>
-                        <strong>Perhatian!</strong> Anda memiliki buku yang terlambat dikembalikan. Segera kembalikan untuk menghindari denda.
-                    </div>
-                    <div id="overdueBooks">
-                        <p class="text-muted">Loading...</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
 </div>
 @endsection
 
@@ -160,7 +139,6 @@ $(document).ready(function() {
 
     loadStats();
     loadRecentBorrowings();
-    loadOverdueBooks();
 
     $('#searchBtn').click(function() {
         searchBooks();
@@ -220,18 +198,28 @@ function loadStats() {
                 const today = new Date();
                 today.setHours(0, 0, 0, 0);
 
-                const active = response.data.filter(p => p.status === 'DIPINJAM').length;
-                const overdue = response.data.filter(p => {
-                    if (p.status === 'DIPINJAM' && p.tanggal_pengembalian) {
-                        const returnDate = new Date(p.tanggal_pengembalian);
-                        returnDate.setHours(0, 0, 0, 0);
-                        return returnDate < today;
-                    }
-                    return false;
-                }).length;
+                let activeCount = 0;
+                let overdueCount = 0;
 
-                $('#myBorrowings').text(active);
-                $('#myOverdue').text(overdue);
+                response.data.forEach(p => {
+                    if (p.status === 'DIPINJAM') {
+                        if (p.tanggal_pengembalian) {
+                            const returnDate = new Date(p.tanggal_pengembalian);
+                            returnDate.setHours(0, 0, 0, 0);
+
+                            if (returnDate < today) {
+                                overdueCount++;
+                            } else {
+                                activeCount++;
+                            }
+                        } else {
+                            activeCount++;
+                        }
+                    }
+                });
+
+                $('#myBorrowings').text(activeCount);
+                $('#myOverdue').text(overdueCount);
                 $('#myHistory').text(response.data.length);
             }
         },
@@ -262,26 +250,37 @@ function loadRecentBorrowings() {
                 recent.forEach(function(item) {
                     let statusClass, statusText;
 
-                    switch(item.status) {
-                        case 'DIPINJAM':
+                    if (item.status === 'DIPINJAM') {
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        const returnDate = new Date(item.tanggal_pengembalian);
+                        returnDate.setHours(0, 0, 0, 0);
+
+                        if (returnDate < today) {
+                            statusClass = 'danger';
+                            statusText = 'Terlambat';
+                        } else {
                             statusClass = 'warning';
                             statusText = 'Sedang Dipinjam';
-                            break;
-                        case 'DIKEMBALIKAN':
-                            statusClass = 'success';
-                            statusText = 'Dikembalikan';
-                            break;
-                        case 'PENDING':
-                            statusClass = 'info';
-                            statusText = 'Menunggu Persetujuan';
-                            break;
-                        case 'DITOLAK':
-                            statusClass = 'danger';
-                            statusText = 'Ditolak';
-                            break;
-                        default:
-                            statusClass = 'secondary';
-                            statusText = item.status;
+                        }
+                    } else {
+                        switch(item.status) {
+                            case 'DIKEMBALIKAN':
+                                statusClass = 'success';
+                                statusText = 'Dikembalikan';
+                                break;
+                            case 'PENDING':
+                                statusClass = 'info';
+                                statusText = 'Menunggu Persetujuan';
+                                break;
+                            case 'DITOLAK':
+                                statusClass = 'danger';
+                                statusText = 'Ditolak';
+                                break;
+                            default:
+                                statusClass = 'secondary';
+                                statusText = item.status;
+                        }
                     }
 
                     html += `
@@ -300,118 +299,6 @@ function loadRecentBorrowings() {
         error: function(xhr) {
             console.error('Error loading recent borrowings:', xhr);
             $('#recentBorrowings').html('<p class="text-danger">Error loading data</p>');
-        }
-    });
-}
-
-function loadOverdueBooks() {
-    const token = localStorage.getItem('token');
-
-    $.ajax({
-        url: '/api/peminjaman/',
-        type: 'GET',
-        headers: {
-            'Authorization': 'Bearer ' + token
-        },
-        success: function(response) {
-            if (response.success) {
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-
-                const overdueBooks = response.data.filter(p => {
-                    if (p.status === 'DIPINJAM' && p.tanggal_pengembalian) {
-                        const returnDate = new Date(p.tanggal_pengembalian);
-                        returnDate.setHours(0, 0, 0, 0);
-                        return returnDate < today;
-                    }
-                    return false;
-                });
-
-                if (overdueBooks.length > 0) {
-                    $('#overdueSection').show();
-
-                    let html = '';
-                    overdueBooks.forEach(function(item) {
-                        const returnDate = new Date(item.tanggal_pengembalian);
-                        const daysDiff = Math.floor((today - returnDate) / (1000 * 60 * 60 * 24));
-
-                        html += `
-                            <div class="alert alert-warning d-flex justify-content-between align-items-center mb-2" role="alert">
-                                <div>
-                                    <strong>${item.book ? item.book.judul : 'Unknown Book'}</strong><br>
-                                    <small class="text-muted">
-                                        Target pengembalian: ${returnDate.toLocaleDateString('id-ID')}
-                                        <span class="text-danger">(Terlambat ${daysDiff} hari)</span>
-                                    </small>
-                                </div>
-                                <div>
-                                    <button class="btn btn-sm btn-success" onclick="returnBookFromDashboard(${item.id})">
-                                        <i class="bi bi-arrow-return-left"></i> Kembalikan
-                                    </button>
-                                </div>
-                            </div>
-                        `;
-                    });
-
-                    $('#overdueBooks').html(html);
-                } else {
-                    $('#overdueSection').hide();
-                }
-            }
-        },
-        error: function(xhr) {
-            console.error('Error loading overdue books:', xhr);
-            $('#overdueSection').hide();
-        }
-    });
-}
-
-function returnBookFromDashboard(peminjamanId) {
-    const token = localStorage.getItem('token');
-
-    Swal.fire({
-        title: 'Konfirmasi Pengembalian',
-        text: 'Apakah Anda yakin ingin mengembalikan buku ini?',
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonColor: '#3085d6',
-        cancelButtonColor: '#d33',
-        confirmButtonText: 'Ya, Kembalikan!',
-        cancelButtonText: 'Batal'
-    }).then((result) => {
-        if (result.isConfirmed) {
-            $.ajax({
-                url: `/api/peminjaman/book/${peminjamanId}/return`,
-                type: 'POST',
-                headers: {
-                    'Authorization': 'Bearer ' + token,
-                    'Content-Type': 'application/json'
-                },
-                success: function(response) {
-                    if (response.success) {
-                        Swal.fire({
-                            icon: 'success',
-                            title: 'Berhasil!',
-                            text: response.message,
-                            timer: 2000,
-                            showConfirmButton: false
-                        }).then(() => {
-                            // Reload data
-                            loadStats();
-                            loadRecentBorrowings();
-                            loadOverdueBooks();
-                        });
-                    }
-                },
-                error: function(xhr) {
-                    const response = xhr.responseJSON;
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Gagal!',
-                        text: response?.message || 'Gagal mengembalikan buku'
-                    });
-                }
-            });
         }
     });
 }

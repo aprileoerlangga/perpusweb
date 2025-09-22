@@ -83,17 +83,14 @@
                 _token: $('input[name="_token"]').val()
             };
 
-            // Submit login
             $.ajax({
                 url: '/api/login',
                 type: 'POST',
                 data: formData,
                 success: function(response) {
-                    // Simpan token dan user data ke localStorage
                     localStorage.setItem('token', response.access_token);
                     localStorage.setItem('user', JSON.stringify(response.data));
 
-                    // Redirect berdasarkan role
                     if(response.data.roles && response.data.roles.length > 0) {
                         const userRole = response.data.roles[0].name;
                         if(userRole === 'admin') {
@@ -106,7 +103,6 @@
                     }
                 },
                 error: function(xhr) {
-                    // Show error message
                     let errorMessage = 'Terjadi kesalahan';
                     if(xhr.responseJSON && xhr.responseJSON.message) {
                         errorMessage = xhr.responseJSON.message;
@@ -115,7 +111,6 @@
                     $('#errorMessage').text(errorMessage);
                     $('#errorAlert').removeClass('d-none');
 
-                    // Reset button
                     $('#loginSpinner').addClass('d-none');
                     $('#loginText').text('Login');
                     $('#loginBtn').prop('disabled', false);
@@ -123,21 +118,17 @@
             });
         });
 
-        // Check if user already logged in
         const token = localStorage.getItem('token');
         if(token) {
-            // Redirect if already logged in
             window.location.href = '/dashboard';
         }
 
-        // Check for email parameter in URL
         const urlParams = new URLSearchParams(window.location.search);
         const emailParam = urlParams.get('email');
         if(emailParam) {
             $('#email').val(emailParam);
             $('#password').focus();
 
-            // Show info message
             $('<div class="alert alert-info alert-dismissible fade show" role="alert">' +
                 '<i class="bi bi-info-circle"></i> Email sudah diisi otomatis. Silakan masukkan password Anda.' +
                 '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>' +

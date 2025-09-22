@@ -173,7 +173,7 @@
                 <table class="table table-hover" id="peminjamanTable" style="width:100%">
                     <thead class="table-light">
                         <tr>
-                            <th width="40px">ID</th>
+                            <th width="40px">No</th>
                             <th width="80px">Cover</th>
                             <th>Buku</th>
                             <th>Member</th>
@@ -233,7 +233,7 @@ $(document).ready(function() {
         responsive: true,
         searching: true,
         ajax: {
-            url: '/api/peminjaman/datatables',
+            url: '/api/peminjaman/datatables?view=admin',
             type: 'GET',
             headers: {
                 'Authorization': 'Bearer ' + getToken()
@@ -248,7 +248,16 @@ $(document).ready(function() {
             }
         },
         columns: [
-            { data: 'id', name: 'id', width: '40px' },
+            {
+                data: null,
+                name: 'no',
+                orderable: false,
+                searchable: false,
+                width: '40px',
+                render: function(data, type, row, meta) {
+                    return meta.row + meta.settings._iDisplayStart + 1;
+                }
+            },
             {
                 data: 'book_cover',
                 name: 'book_cover',
@@ -263,7 +272,7 @@ $(document).ready(function() {
             { data: 'status_badge', name: 'status', orderable: false, width: '120px' },
             { data: 'action', name: 'action', orderable: false, searchable: false, width: '140px' }
         ],
-        order: [[0, 'desc']],
+        order: [[4, 'desc']],
         pageLength: 25,
         language: {
             processing: "Memuat data...",
@@ -312,7 +321,6 @@ function loadStatistics() {
             }
         },
         error: function() {
-            console.log('Failed to load statistics');
         }
     });
 }
@@ -351,13 +359,21 @@ function viewPeminjamanDetail(id) {
                 }
 
                 let statusBadge = '';
-                if (peminjaman.status === 'PENDING') {
-                    statusBadge = '<span class="badge bg-info">🕐 Menunggu Persetujuan</span>';
-                } else if (peminjaman.status === 'DIPINJAM') {
-                    statusBadge = '<span class="badge bg-warning">📖 Sedang Dipinjam</span>';
-                } else if (peminjaman.status === 'DIKEMBALIKAN') {
+                let actualStatus = peminjaman.status;
+
+                if (peminjaman.status === 'DIPINJAM' && diffDays < 0) {
+                    actualStatus = 'TERLAMBAT';
+                }
+
+                if (actualStatus === 'PENDING') {
+                    statusBadge = '<span class="badge bg-info">🕐 Pending</span>';
+                } else if (actualStatus === 'DIPINJAM') {
+                    statusBadge = '<span class="badge bg-warning">📖 Dipinjam</span>';
+                } else if (actualStatus === 'TERLAMBAT') {
+                    statusBadge = '<span class="badge bg-danger">🚨 Terlambat</span>';
+                } else if (actualStatus === 'DIKEMBALIKAN') {
                     statusBadge = '<span class="badge bg-success">✅ Dikembalikan</span>';
-                } else if (peminjaman.status === 'DITOLAK') {
+                } else if (actualStatus === 'DITOLAK') {
                     statusBadge = '<span class="badge bg-danger">❌ Ditolak</span>';
                 }
 
@@ -598,8 +614,13 @@ function rejectPeminjamanFromModal(id) {
     rejectPeminjaman(id);
 }
 
+function filterPending() {
+    $('#statusFilter').val('PENDING');
+    filterByStatus();
+}
+
 function reloadTable() {
-    peminjamanTable.ajax.reload();
+    peminjamanTable.ajax.url('/api/peminjaman/datatables?view=admin').load();
     loadStatistics();
     Swal.fire({
         icon: 'success',
@@ -609,18 +630,13 @@ function reloadTable() {
     });
 }
 
-function filterPending() {
-    $('#statusFilter').val('PENDING');
-    filterByStatus();
-}
-
 function filterByStatus() {
     const status = $('#statusFilter').val();
 
     if (status) {
-        peminjamanTable.ajax.url('/api/peminjaman/datatables/filter/' + status).load();
+        peminjamanTable.ajax.url('/api/peminjaman/datatables?view=admin&status=' + status).load();
     } else {
-        peminjamanTable.ajax.url('/api/peminjaman/datatables').load();
+        peminjamanTable.ajax.url('/api/peminjaman/datatables?view=admin').load();
     }
 }
 
